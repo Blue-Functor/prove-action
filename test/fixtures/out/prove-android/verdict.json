@@ -1,0 +1,79 @@
+{
+  "platform": "android",
+  "verdict": "PASS",
+  "line": "Android 36: passed, 3 checks. A new event with a searched place shows as a pin at Central Park.",
+  "summary": "Signed in with the test account, created an event at Central Park from the place search, and found its pin on the map.",
+  "checks": [
+    {
+      "step": "Sign in with +1 555 555 0142",
+      "expected": "Home with the map",
+      "saw": "Home with the map",
+      "result": "pass",
+      "screenshot": "01-signed-in.png"
+    },
+    {
+      "step": "Create an event, pick \"Central Park\" | search",
+      "expected": "Event saved",
+      "saw": "Event saved, toast shown",
+      "result": "pass",
+      "screenshot": "02-created event.png"
+    },
+    {
+      "step": "Open the map",
+      "expected": "A pin at Central Park",
+      "saw": "A pin at Central Park",
+      "result": "pass",
+      "screenshot": "03-pin-on-map.png"
+    }
+  ],
+  "key_screenshots": [
+    {
+      "file": "01-signed-in.png",
+      "caption": "Signed in"
+    },
+    {
+      "file": "02-created event.png",
+      "caption": "Created, picked \"Central Park\""
+    },
+    {
+      "file": "03-pin-on-map.png",
+      "caption": "Pin on the map"
+    },
+    {
+      "file": "99-missing.png",
+      "caption": "Not there"
+    }
+  ],
+  "recordings": [
+    {
+      "file": "04-create-flow.mp4",
+      "caption": "Creating the event"
+    }
+  ],
+  "judge": {
+    "ran": true,
+    "pass": 3,
+    "fail": 0,
+    "unclear": 0,
+    "note": "The pin is at Central Park and opens the new event."
+  },
+  "not_checked": [
+    "iOS: not asked for",
+    "Back end on next: not on shared dev"
+  ],
+  "left_behind": [
+    "TEST event \"prove 0142\" on dev"
+  ],
+  "ci": {
+    "label": "Android 36",
+    "sha": "3f2a1c0d9e8f",
+    "device": "Android 36 emulator (google_apis, x86_64)",
+    "dev_client": "Reused EAS build abc (profile development, fingerprint 0123456789ab)",
+    "app_platforms": [
+      "ios",
+      "android"
+    ],
+    "cost_usd": 2.41,
+    "turns": 88
+  }
+}

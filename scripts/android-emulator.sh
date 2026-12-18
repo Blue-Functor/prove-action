@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+mode=${1:?mode}
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+[[ -n "$sdk" ]] || die "ANDROID_HOME isn't set on this runner."
+
+api=$(app_json '.devices.android_api // 36 | tostring')
+variant="${PROVE_ANDROID_IMAGE:-google_apis}"
+case "$(uname -m)" in
+  arm64|aarch64) abi=arm64-v8a ;;
+  *) abi=x86_64 ;;
+esac
+image="system-images;android-$api;$variant;$abi"
+avd=prove-android
+port=5554
+serial="emulator-$port"
+snapshot=prove-ready
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+avdmanager="$sdk/cmdline-tools/latest/bin/avdmanager"
+emulator="$sdk/emulator/emulator"
+adb="$sdk/platform-tools/adb"
+logs="$PROVE_ROOT/out/android/ci-logs"
+mkdir -p "$logs" "$ANDROID_AVD_HOME"
+
+enable_kvm() {
+  [[ "$(uname -s)" == Linux ]] || return 0
+  echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+  sudo udevadm control --reload-rules
+  sudo udevadm trigger --name-match=kvm
+  [[ -r /dev/kvm && -w /dev/kvm ]] || die "/dev/kvm isn't usable on this runner, so the Android emulator can't run."
+}
+
+boot() {
+  nohup "$emulator" -avd "$avd" -port "$port" -no-window -gpu swiftshader_indirect -no-boot-anim -no-audio \
+    -camera-back none -camera-front none -memory 3072 "$@" > "$logs/emulator.log" 2>&1 &
+  timeout 300 "$adb" -s "$serial" wait-for-device || die "The emulator never came up; see ci-logs/emulator.log in the proof artifact."
+  local deadline=$((SECONDS + 420))
+  until [[ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; do
+    (( SECONDS < deadline )) || die "The emulator didn't finish booting in 7 minutes; see ci-logs/emulator.log."
+    sleep 5
+  done
+}
+
+grant_permissions() {
+  local package=$1 name permission
+  for name in $(app_json '.devices.grant // [] | .[]'); do
+    case $name in
+      location) permission="ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION" ;;
+      notifications) permission="POST_NOTIFICATIONS" ;;
+      photos) permission="READ_MEDIA_IMAGES" ;;
+      camera) permission="CAMERA" ;;
+      contacts) permission="READ_CONTACTS" ;;
+      microphone) permission="RECORD_AUDIO" ;;
+      *) warn "Don't know the Android permission for '$name'."; continue ;;
+    esac
+    for p in $permission; do
+      "$adb" -s "$serial" shell pm grant "$package" "android.permission.$p" >/dev/null 2>&1 || warn "Couldn't grant $p to $package."
+    done
+  done
+}
+
+case $mode in
+  prepare)
+    version=$("$emulator" -version 2>/dev/null | sed -n 's/.*version \([0-9.]*\).*/\1/p' | head -1)
+    set_output key "prove-avd-$(uname -s)-$abi-$api-$variant-${version:-unknown}-v1"
+    set_output paths "$sdk/system-images/android-$api/$variant/$abi
+$ANDROID_AVD_HOME"
+    ;;
+
+  create)
+    enable_kvm
+    if [[ ! -d "$sdk/system-images/android-$api/$variant/$abi" ]]; then
+      yes | "$sdkmanager" --licenses >/dev/null 2>&1 || true
+      log "Installing $image"
+      "$sdkmanager" --install "$image" > "$logs/sdkmanager.log" 2>&1 || die "Couldn't install $image; see ci-logs/sdkmanager.log."
+    fi
+    echo no | "$avdmanager" create avd -n "$avd" -k "$image" -d pixel_7 --force > "$logs/avdmanager.log" 2>&1 \
+      || die "Couldn't create the AVD; see ci-logs/avdmanager.log."
+    log "Cold boot to make a snapshot (only when the AVD cache misses)"
+    boot -no-snapshot-load -no-snapshot-save
+    sleep 20
+    "$adb" -s "$serial" emu avd snapshot save "$snapshot" >/dev/null
+    "$adb" -s "$serial" emu kill >/dev/null 2>&1 || true
+    sleep 10
+    ;;
+
+  start)
+    enable_kvm
+    if [[ -d "$ANDROID_AVD_HOME/$avd.avd/snapshots/$snapshot" ]]; then
+      boot -snapshot "$snapshot" -no-snapshot-save
+      how="booted from a cached snapshot"
+    else
+      boot -no-snapshot
+      how="cold boot"
+    fi
+    "$adb" -s "$serial" shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
+
+    package=$(app_json '.ids.android // empty')
+    apk="${PROVE_DEV_CLIENT_android:-}"
+    installed="no dev client installed yet"
+    if [[ -n "$apk" ]]; then
+      "$adb" -s "$serial" install -r "$apk" > "$logs/install.log" 2>&1 || die "Couldn't install the dev client; see ci-logs/install.log."
+      installed="dev client installed"
+    fi
+
+    location=$(app_json '.devices.location // empty | if type == "array" then "\(.[1]) \(.[0])" else empty end')
+    if [[ -n "$location" ]]; then
+      "$adb" -s "$serial" emu geo fix $location >/dev/null
+    fi
+    if [[ -n "$package" && -n "$apk" ]]; then
+      grant_permissions "$package"
+    fi
+
+    printf 'Android %s\n' "$api" > "$PROVE_ROOT/label-android.txt"
+    printf 'Android %s emulator (%s, %s), serial %s, console port %s, %s, %s%s.\n' \
+      "$api" "$variant" "$abi" "$serial" "$port" "$how" "$installed" \
+      "${location:+, location set to $(app_json '.devices.location | "\(.[0]),\(.[1])"')}" > "$PROVE_ROOT/device-android.txt"
+    set_output serial "$serial"
+    log "$(cat "$PROVE_ROOT/device-android.txt")"
+    ;;
+
+  *)
+    die "Unknown mode $mode"
+    ;;
+esac

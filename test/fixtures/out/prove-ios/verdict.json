@@ -1,0 +1,22 @@
+{
+  "platform": "ios",
+  "verdict": "fail",
+  "line": "iOS 26.2: failed. The pin is placed at the user's location, not at Central Park.",
+  "summary": "The event saves, but its pin shows at the simulator's location.",
+  "key_screenshots": [
+    "01-map.png"
+  ],
+  "judge": {
+    "ran": true,
+    "pass": 1,
+    "fail": 1,
+    "unclear": 0
+  },
+  "ci": {
+    "label": "iOS 26.2",
+    "app_platforms": [
+      "ios",
+      "android"
+    ]
+  }
+}

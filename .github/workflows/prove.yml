@@ -1,0 +1,391 @@
+name: prove
+
+on:
+  workflow_call:
+    inputs:
+      pr:
+        description: Pull request number
+        type: string
+        required: true
+      level:
+        description: quick, standard or thorough
+        type: string
+        default: standard
+      platforms:
+        description: Any of android, ios, web, separated by commas or spaces
+        type: string
+        default: android
+      notes:
+        description: What to check, in words. Empty means work it out from the PR
+        type: string
+        default: ""
+      app:
+        description: The recipe's app to check. Empty means the first one that ships on the platform
+        type: string
+        default: ""
+      env:
+        description: NAME=value lines that win over the recipe's env (for example the back end CI uses)
+        type: string
+        default: ""
+      anthropic_organization_id:
+        type: string
+        required: true
+      anthropic_service_account_id:
+        type: string
+        required: true
+      anthropic_federation_rule_id:
+        type: string
+        required: true
+      anthropic_workspace_id:
+        type: string
+        default: ""
+      model:
+        type: string
+        default: claude-sonnet-5-5
+      claude_code_version:
+        type: string
+        default: latest
+      plugin_repo:
+        type: string
+        default: Blue-Functor/prove
+      plugin_ref:
+        type: string
+        default: v1
+      eas_cli_version:
+        type: string
+        default: 28.5.0
+      build_on_miss:
+        description: Start an EAS build when no dev client matches the fingerprint
+        type: boolean
+        default: true
+      android_runner:
+        type: string
+        default: ubuntu-latest
+      android_image:
+        type: string
+        default: google_apis
+      ios_runner:
+        type: string
+        default: macos-26
+      xcode:
+        description: Xcode version on the macOS runner, for example 26.2. Empty keeps the runner's default
+        type: string
+        default: ""
+      web_runner:
+        type: string
+        default: ubuntu-latest
+      prove_minutes:
+        description: Time for the /prove step itself
+        type: number
+        default: 35
+      job_minutes:
+        type: number
+        default: 75
+      keep_transcript:
+        description: Put Claude's full transcript in the artifact (it may quote secrets the app printed)
+        type: boolean
+        default: false
+
+permissions: {}
+
+env:
+  PROVE_LEVEL: ${{ inputs.level }}
+  PROVE_MODEL: ${{ inputs.model }}
+  PROVE_NOTES: ${{ inputs.notes }}
+  PROVE_PLATFORMS: ${{ inputs.platforms }}
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+      id-token: write
+    steps:
+      - &find-self
+        name: Find prove-action's own commit
+        id: self
+        shell: bash
+        run: |
+          token=$(curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=prove-action" | jq -r .value)
+          claims=$(python3 -c 'import base64, sys; p = sys.argv[1].split(".")[1]; print(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)).decode())' "$token")
+          ref=$(jq -r .job_workflow_ref <<<"$claims")
+          echo "repo=${ref%%/.github/*}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(jq -r .job_workflow_sha <<<"$claims")" >> "$GITHUB_OUTPUT"
+      - &checkout-self
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ steps.self.outputs.repo }}
+          ref: ${{ steps.self.outputs.sha }}
+          path: .prove/action
+          persist-credentials: false
+      - uses: ./.prove/action/actions/prepare
+        with:
+          pr: ${{ inputs.pr }}
+          app: ${{ inputs.app }}
+          install: "false"
+          plugin_repo: ${{ inputs.plugin_repo }}
+          plugin_ref: ${{ inputs.plugin_ref }}
+          plugin_key: ${{ secrets.PROVE_PLUGIN_KEY }}
+          claude_code_version: ${{ inputs.claude_code_version }}
+          anthropic_organization_id: ${{ inputs.anthropic_organization_id }}
+          anthropic_service_account_id: ${{ inputs.anthropic_service_account_id }}
+          anthropic_federation_rule_id: ${{ inputs.anthropic_federation_rule_id }}
+          anthropic_workspace_id: ${{ inputs.anthropic_workspace_id }}
+      - name: Review the code
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .prove/action/scripts/review.sh
+      - name: Keep the review
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: prove-review
+          path: ${{ runner.temp }}/prove/out/review
+          retention-days: 14
+          if-no-files-found: ignore
+
+  android:
+    if: contains(inputs.platforms, 'android')
+    runs-on: ${{ inputs.android_runner }}
+    timeout-minutes: ${{ inputs.job_minutes }}
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      id-token: write
+    steps:
+      - *find-self
+      - *checkout-self
+      - id: prepare
+        uses: ./.prove/action/actions/prepare
+        with:
+          pr: ${{ inputs.pr }}
+          platform: android
+          app: ${{ inputs.app }}
+          env: ${{ inputs.env }}
+          plugin_repo: ${{ inputs.plugin_repo }}
+          plugin_ref: ${{ inputs.plugin_ref }}
+          plugin_key: ${{ secrets.PROVE_PLUGIN_KEY }}
+          secrets_json: ${{ toJSON(secrets) }}
+          claude_code_version: ${{ inputs.claude_code_version }}
+          anthropic_organization_id: ${{ inputs.anthropic_organization_id }}
+          anthropic_service_account_id: ${{ inputs.anthropic_service_account_id }}
+          anthropic_federation_rule_id: ${{ inputs.anthropic_federation_rule_id }}
+          anthropic_workspace_id: ${{ inputs.anthropic_workspace_id }}
+      - name: Gradle cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: prove-gradle-${{ runner.os }}-${{ hashFiles(steps.prepare.outputs.lockfile) }}
+          restore-keys: prove-gradle-${{ runner.os }}-
+      - name: Emulator cache key
+        id: avd
+        run: bash .prove/action/scripts/android-emulator.sh prepare
+      - name: Restore the emulator
+        id: avd-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ steps.avd.outputs.paths }}
+          key: ${{ steps.avd.outputs.key }}
+      - name: Create the emulator and its snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        run: bash .prove/action/scripts/android-emulator.sh create
+      - name: Save the emulator
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ steps.avd.outputs.paths }}
+          key: ${{ steps.avd.outputs.key }}
+      - name: Get the dev client
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          PROVE_EAS_CLI_VERSION: ${{ inputs.eas_cli_version }}
+          PROVE_BUILD_ON_MISS: ${{ inputs.build_on_miss }}
+        run: bash .prove/action/scripts/dev-client.sh android
+      - name: Boot the emulator
+        run: bash .prove/action/scripts/android-emulator.sh start
+      - name: Wait for the code review notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .prove/action/scripts/wait-review.sh
+      - name: Run /prove on Android
+        timeout-minutes: ${{ inputs.prove_minutes }}
+        env:
+          PROVE_MINUTES: ${{ inputs.prove_minutes }}
+        run: bash .prove/action/scripts/run-prove.sh android
+      - name: Write the verdict
+        if: always()
+        env:
+          PROVE_KEEP_TRANSCRIPT: ${{ inputs.keep_transcript }}
+        run: bash .prove/action/scripts/finalize.sh android
+      - name: Keep the proof
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: prove-android
+          path: ${{ runner.temp }}/prove/out/android
+          retention-days: 14
+          if-no-files-found: ignore
+
+  ios:
+    if: contains(inputs.platforms, 'ios')
+    runs-on: ${{ inputs.ios_runner }}
+    timeout-minutes: ${{ inputs.job_minutes }}
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      id-token: write
+    steps:
+      - *find-self
+      - *checkout-self
+      - id: prepare
+        uses: ./.prove/action/actions/prepare
+        with:
+          pr: ${{ inputs.pr }}
+          platform: ios
+          app: ${{ inputs.app }}
+          env: ${{ inputs.env }}
+          plugin_repo: ${{ inputs.plugin_repo }}
+          plugin_ref: ${{ inputs.plugin_ref }}
+          plugin_key: ${{ secrets.PROVE_PLUGIN_KEY }}
+          secrets_json: ${{ toJSON(secrets) }}
+          claude_code_version: ${{ inputs.claude_code_version }}
+          anthropic_organization_id: ${{ inputs.anthropic_organization_id }}
+          anthropic_service_account_id: ${{ inputs.anthropic_service_account_id }}
+          anthropic_federation_rule_id: ${{ inputs.anthropic_federation_rule_id }}
+          anthropic_workspace_id: ${{ inputs.anthropic_workspace_id }}
+      - name: CocoaPods cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: prove-pods-${{ runner.os }}-${{ hashFiles(steps.prepare.outputs.lockfile) }}
+          restore-keys: prove-pods-${{ runner.os }}-
+      - name: Get the dev client
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          PROVE_EAS_CLI_VERSION: ${{ inputs.eas_cli_version }}
+          PROVE_BUILD_ON_MISS: ${{ inputs.build_on_miss }}
+        run: bash .prove/action/scripts/dev-client.sh ios
+      - name: Boot the simulator
+        env:
+          PROVE_XCODE: ${{ inputs.xcode }}
+        run: bash .prove/action/scripts/ios-simulator.sh
+      - name: Wait for the code review notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .prove/action/scripts/wait-review.sh
+      - name: Run /prove on iOS
+        timeout-minutes: ${{ inputs.prove_minutes }}
+        env:
+          PROVE_MINUTES: ${{ inputs.prove_minutes }}
+        run: bash .prove/action/scripts/run-prove.sh ios
+      - name: Write the verdict
+        if: always()
+        env:
+          PROVE_KEEP_TRANSCRIPT: ${{ inputs.keep_transcript }}
+        run: bash .prove/action/scripts/finalize.sh ios
+      - name: Keep the proof
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: prove-ios
+          path: ${{ runner.temp }}/prove/out/ios
+          retention-days: 14
+          if-no-files-found: ignore
+
+  web:
+    if: contains(inputs.platforms, 'web')
+    runs-on: ${{ inputs.web_runner }}
+    timeout-minutes: ${{ inputs.job_minutes }}
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      id-token: write
+    steps:
+      - *find-self
+      - *checkout-self
+      - uses: ./.prove/action/actions/prepare
+        with:
+          pr: ${{ inputs.pr }}
+          platform: web
+          app: ${{ inputs.app }}
+          env: ${{ inputs.env }}
+          plugin_repo: ${{ inputs.plugin_repo }}
+          plugin_ref: ${{ inputs.plugin_ref }}
+          plugin_key: ${{ secrets.PROVE_PLUGIN_KEY }}
+          secrets_json: ${{ toJSON(secrets) }}
+          claude_code_version: ${{ inputs.claude_code_version }}
+          anthropic_organization_id: ${{ inputs.anthropic_organization_id }}
+          anthropic_service_account_id: ${{ inputs.anthropic_service_account_id }}
+          anthropic_federation_rule_id: ${{ inputs.anthropic_federation_rule_id }}
+          anthropic_workspace_id: ${{ inputs.anthropic_workspace_id }}
+      - name: Install Chromium for Playwright
+        run: |
+          npx -y playwright install --with-deps chromium
+          echo "Web" > "$RUNNER_TEMP/prove/label-web.txt"
+      - name: Wait for the code review notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .prove/action/scripts/wait-review.sh
+      - name: Run /prove on the web
+        timeout-minutes: ${{ inputs.prove_minutes }}
+        env:
+          PROVE_MINUTES: ${{ inputs.prove_minutes }}
+        run: bash .prove/action/scripts/run-prove.sh web
+      - name: Write the verdict
+        if: always()
+        env:
+          PROVE_KEEP_TRANSCRIPT: ${{ inputs.keep_transcript }}
+        run: bash .prove/action/scripts/finalize.sh web
+      - name: Keep the proof
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: prove-web
+          path: ${{ runner.temp }}/prove/out/web
+          retention-days: 14
+          if-no-files-found: ignore
+
+  post:
+    needs: [review, android, ios, web]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+      actions: read
+      id-token: write
+    steps:
+      - *find-self
+      - *checkout-self
+      - name: Read the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVE_PR: ${{ inputs.pr }}
+        run: bash .prove/action/scripts/pr-info.sh
+      - name: Get the results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: prove-*
+          path: ${{ runner.temp }}/prove/artifacts
+      - name: Find the last proof comment
+        env:
+          PROVE_BOT_TOKEN: ${{ secrets.PROVE_BOT_TOKEN }}
+        run: bash .prove/action/scripts/previous-comment.sh
+      - name: Post the proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVE_BOT_TOKEN: ${{ secrets.PROVE_BOT_TOKEN }}
+          PROVE_NEEDS: ${{ toJSON(needs) }}
+        run: bash .prove/action/scripts/post.sh

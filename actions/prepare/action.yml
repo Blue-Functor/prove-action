@@ -1,0 +1,144 @@
+name: prove prepare
+description: Check out the pull request and the prove plugin, read the recipe, set up secrets, Claude and the project's dependencies.
+
+inputs:
+  pr:
+    required: true
+  platform:
+    required: false
+    default: ""
+  app:
+    required: false
+    default: ""
+  env:
+    required: false
+    default: ""
+  install:
+    required: false
+    default: "true"
+  plugin_repo:
+    required: true
+  plugin_ref:
+    required: true
+  plugin_key:
+    required: false
+    default: ""
+  secrets_json:
+    required: false
+    default: "{}"
+  claude_code_version:
+    required: false
+    default: latest
+  anthropic_organization_id:
+    required: true
+  anthropic_service_account_id:
+    required: true
+  anthropic_federation_rule_id:
+    required: true
+  anthropic_workspace_id:
+    required: false
+    default: ""
+
+outputs:
+  sha:
+    value: ${{ steps.pr.outputs.sha }}
+  base:
+    value: ${{ steps.pr.outputs.base }}
+  app:
+    value: ${{ steps.recipe.outputs.app }}
+  lockfile:
+    value: ${{ steps.recipe.outputs.lockfile }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read the pull request
+      id: pr
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PROVE_PR: ${{ inputs.pr }}
+        PROVE_ACTION_DIR: ${{ github.action_path }}/../..
+      run: bash "$PROVE_ACTION_DIR/scripts/pr-info.sh"
+
+    - name: Check out the pull request
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ steps.pr.outputs.sha }}
+        path: repo
+        fetch-depth: 0
+
+    - name: Check out the prove plugin
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        repository: ${{ inputs.plugin_repo }}
+        ref: ${{ inputs.plugin_ref }}
+        ssh-key: ${{ inputs.plugin_key }}
+        path: .prove/plugin
+        persist-credentials: false
+
+    - name: Read the recipe
+      id: recipe
+      shell: bash
+      env:
+        PROVE_PLATFORM: ${{ inputs.platform }}
+        PROVE_APP_INPUT: ${{ inputs.app }}
+        PROVE_ACTION_DIR: ${{ github.action_path }}/../..
+      run: bash "$PROVE_ACTION_DIR/scripts/recipe.sh"
+
+    - name: Set secrets and environment
+      shell: bash
+      env:
+        PROVE_ALL_SECRETS: ${{ inputs.secrets_json }}
+        PROVE_ENV_OVERRIDES: ${{ inputs.env }}
+        PROVE_ACTION_DIR: ${{ github.action_path }}/../..
+      run: bash "$PROVE_ACTION_DIR/scripts/export-env.sh"
+
+    - name: Sign in to Anthropic with the GitHub OIDC token
+      shell: bash
+      env:
+        ANTHROPIC_ORGANIZATION_ID: ${{ inputs.anthropic_organization_id }}
+        ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ inputs.anthropic_service_account_id }}
+        ANTHROPIC_FEDERATION_RULE_ID: ${{ inputs.anthropic_federation_rule_id }}
+        ANTHROPIC_WORKSPACE_ID: ${{ inputs.anthropic_workspace_id }}
+        PROVE_ACTION_DIR: ${{ github.action_path }}/../..
+      run: bash "$PROVE_ACTION_DIR/scripts/anthropic-token.sh"
+
+    - name: Set up Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        node-version-file: ${{ steps.recipe.outputs.node_version_file }}
+        node-version: ${{ steps.recipe.outputs.node_version_file == '' && 'lts/*' || '' }}
+
+    - name: Enable corepack
+      if: steps.recipe.outputs.corepack == 'true'
+      shell: bash
+      run: corepack enable
+
+    - name: Cache the package manager's downloads
+      if: inputs.install == 'true' && steps.recipe.outputs.lockfile != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.npm
+          ~/.yarn/berry/cache
+          ~/.cache/yarn
+          ~/.local/share/pnpm/store
+          ~/Library/pnpm/store
+          repo/.yarn/cache
+        key: prove-deps-${{ runner.os }}-${{ hashFiles(steps.recipe.outputs.lockfile) }}
+        restore-keys: prove-deps-${{ runner.os }}-
+
+    - name: Install the project's dependencies
+      if: inputs.install == 'true'
+      shell: bash
+      env:
+        PROVE_ACTION_DIR: ${{ github.action_path }}/../..
+      run: bash "$PROVE_ACTION_DIR/scripts/install.sh"
+
+    - name: Install Claude Code
+      shell: bash
+      env:
+        PROVE_CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}
+        PROVE_ACTION_DIR: ${{ github.action_path }}/../..
+      run: bash "$PROVE_ACTION_DIR/scripts/install-claude.sh"

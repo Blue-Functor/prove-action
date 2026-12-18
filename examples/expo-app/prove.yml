@@ -1,0 +1,47 @@
+name: prove
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+      level:
+        description: How deep to check
+        type: choice
+        options: [quick, standard, thorough]
+        default: standard
+      platforms:
+        description: android, ios, or both (android,ios)
+        default: android
+      notes:
+        description: What to check, in words (optional)
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  statuses: write
+  actions: read
+  id-token: write
+
+concurrency:
+  group: prove-${{ inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  prove:
+    uses: Blue-Functor/prove-action/.github/workflows/prove.yml@v1
+    with:
+      pr: ${{ inputs.pr }}
+      level: ${{ inputs.level }}
+      platforms: ${{ inputs.platforms }}
+      notes: ${{ inputs.notes }}
+      env: |
+        EXPO_PUBLIC_API_BASE_URL=https://api.dev.example.com
+      anthropic_organization_id: ${{ vars.PROVE_ANTHROPIC_ORGANIZATION_ID }}
+      anthropic_service_account_id: ${{ vars.PROVE_ANTHROPIC_SERVICE_ACCOUNT_ID }}
+      anthropic_federation_rule_id: ${{ vars.PROVE_ANTHROPIC_FEDERATION_RULE_ID }}
+      anthropic_workspace_id: ${{ vars.PROVE_ANTHROPIC_WORKSPACE_ID }}
+    secrets: inherit
