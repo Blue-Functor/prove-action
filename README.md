@@ -59,6 +59,7 @@ The federation rule matches the subject `repo:<owner>/<repo>:*` with the claims 
 | `ios_runner`, `xcode` | `macos-26`, runner default | |
 | `prove_minutes`, `job_minutes` | `35`, `75` | time for the `/prove` step, and for each job |
 | `keep_transcript` | `false` | add Claude's transcript to the artifact |
+| `smoke` | `false` | test the plumbing without Claude: each device job takes screenshots and a short recording instead of running `/prove`, and the review is skipped. Needs no Anthropic setup and no plugin key |
 
 ## What the agent may do in CI
 

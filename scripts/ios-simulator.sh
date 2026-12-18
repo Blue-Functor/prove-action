@@ -62,5 +62,6 @@ fi
 printf 'iOS %s\n' "$version" > "$PROVE_ROOT/label-ios.txt"
 printf 'iOS %s simulator, %s, udid %s, %s%s. No Simulator window: everything works headless.\n' \
   "$version" "$device_name" "$udid" "$installed" "${location:+, location set to $location}" > "$PROVE_ROOT/device-ios.txt"
+printf '%s\n' "$udid" > "$PROVE_ROOT/udid-ios.txt"
 set_output udid "$udid"
 log "$(cat "$PROVE_ROOT/device-ios.txt")"

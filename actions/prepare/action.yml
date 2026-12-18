@@ -30,14 +30,20 @@ inputs:
     required: false
     default: latest
   anthropic_organization_id:
-    required: true
+    required: false
+    default: ""
   anthropic_service_account_id:
-    required: true
+    required: false
+    default: ""
   anthropic_federation_rule_id:
-    required: true
+    required: false
+    default: ""
   anthropic_workspace_id:
     required: false
     default: ""
+  smoke:
+    required: false
+    default: "false"
 
 outputs:
   sha:
@@ -69,6 +75,7 @@ runs:
         fetch-depth: 0
 
     - name: Check out the prove plugin
+      if: inputs.smoke != 'true'
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         repository: ${{ inputs.plugin_repo }}
@@ -95,6 +102,7 @@ runs:
       run: bash "$PROVE_ACTION_DIR/scripts/export-env.sh"
 
     - name: Sign in to Anthropic with the GitHub OIDC token
+      if: inputs.smoke != 'true'
       shell: bash
       env:
         ANTHROPIC_ORGANIZATION_ID: ${{ inputs.anthropic_organization_id }}
@@ -137,6 +145,7 @@ runs:
       run: bash "$PROVE_ACTION_DIR/scripts/install.sh"
 
     - name: Install Claude Code
+      if: inputs.smoke != 'true'
       shell: bash
       env:
         PROVE_CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}

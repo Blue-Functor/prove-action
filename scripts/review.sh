@@ -5,6 +5,13 @@ source "$PROVE_ACTION_DIR/scripts/claude-flags.sh"
 out="$PROVE_ROOT/out/review"
 mkdir -p "$out"
 
+if [[ "${PROVE_SMOKE:-false}" == true ]]; then
+  printf 'Smoke run: the code review was skipped.\n' > "$out/review.md"
+  printf 'Smoke run: no review notes.\n' > "$out/notes.md"
+  echo '{}' > "$out/meta.json"
+  exit 0
+fi
+
 jq -n \
   --slurpfile pr "$PROVE_ROOT/pr.json" \
   --arg repo "$GITHUB_REPOSITORY" \

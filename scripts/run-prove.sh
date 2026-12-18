@@ -6,6 +6,10 @@ platform=${1:?platform}
 out="$PROVE_ROOT/out/$platform"
 mkdir -p "$out"
 
+if [[ "${PROVE_SMOKE:-false}" == true ]]; then
+  exec bash "$PROVE_ACTION_DIR/scripts/smoke.sh" "$platform"
+fi
+
 notes_file="$PROVE_ROOT/review/notes.md"
 review="none: the code review wasn't ready"
 [[ -s "$notes_file" ]] && review=$(cat "$notes_file")

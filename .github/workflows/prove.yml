@@ -27,15 +27,19 @@ on:
         description: NAME=value lines that win over the recipe's env (for example the back end CI uses)
         type: string
         default: ""
+      smoke:
+        description: Test the plumbing without Claude. Each device job takes a screenshot and a short recording instead of running /prove
+        type: boolean
+        default: false
       anthropic_organization_id:
         type: string
-        required: true
+        default: ""
       anthropic_service_account_id:
         type: string
-        required: true
+        default: ""
       anthropic_federation_rule_id:
         type: string
-        required: true
+        default: ""
       anthropic_workspace_id:
         type: string
         default: ""
@@ -93,6 +97,7 @@ env:
   PROVE_MODEL: ${{ inputs.model }}
   PROVE_NOTES: ${{ inputs.notes }}
   PROVE_PLATFORMS: ${{ inputs.platforms }}
+  PROVE_SMOKE: ${{ inputs.smoke }}
 
 jobs:
   review:
@@ -135,6 +140,7 @@ jobs:
           anthropic_service_account_id: ${{ inputs.anthropic_service_account_id }}
           anthropic_federation_rule_id: ${{ inputs.anthropic_federation_rule_id }}
           anthropic_workspace_id: ${{ inputs.anthropic_workspace_id }}
+          smoke: ${{ inputs.smoke }}
       - name: Review the code
         timeout-minutes: 15
         env:
@@ -177,6 +183,7 @@ jobs:
           anthropic_service_account_id: ${{ inputs.anthropic_service_account_id }}
           anthropic_federation_rule_id: ${{ inputs.anthropic_federation_rule_id }}
           anthropic_workspace_id: ${{ inputs.anthropic_workspace_id }}
+          smoke: ${{ inputs.smoke }}
       - name: Gradle cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -262,6 +269,7 @@ jobs:
           anthropic_service_account_id: ${{ inputs.anthropic_service_account_id }}
           anthropic_federation_rule_id: ${{ inputs.anthropic_federation_rule_id }}
           anthropic_workspace_id: ${{ inputs.anthropic_workspace_id }}
+          smoke: ${{ inputs.smoke }}
       - name: CocoaPods cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -328,6 +336,7 @@ jobs:
           anthropic_service_account_id: ${{ inputs.anthropic_service_account_id }}
           anthropic_federation_rule_id: ${{ inputs.anthropic_federation_rule_id }}
           anthropic_workspace_id: ${{ inputs.anthropic_workspace_id }}
+          smoke: ${{ inputs.smoke }}
       - name: Install Chromium for Playwright
         run: |
           npx -y playwright install --with-deps chromium
