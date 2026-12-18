@@ -3,7 +3,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 platform=${1:?platform}
 out="$PROVE_ROOT/out/$platform"
-mkdir -p "$out"
+mkdir -p "$out/ci-logs"
 label=$(platform_label "$platform")
 checks='[]'
 failed=""
@@ -21,7 +21,13 @@ case $platform in
     serial=emulator-5554
     ok=true; "$adb" -s "$serial" exec-out screencap -p > "$out/01-home.png" || ok=false
     check "Screenshot of the home screen" 01-home.png "$ok"
-    "$adb" -s "$serial" shell am start -a android.settings.SETTINGS >/dev/null 2>&1 || true
+    started=$SECONDS
+    "$adb" -s "$serial" shell am start -W -a android.settings.SETTINGS > "$out/ci-logs/settings-start.txt" 2>&1 || true
+    until "$adb" -s "$serial" shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus=' | grep -q -i settings || (( SECONDS - started > 60 )); do
+      sleep 2
+    done
+    log "Settings took $((SECONDS - started))s to open on this runner"
+    sleep 3
     "$adb" -s "$serial" shell rm -f /sdcard/prove-smoke.mp4 >/dev/null 2>&1 || true
     "$adb" -s "$serial" shell screenrecord --size 720x1600 --bit-rate 4000000 /sdcard/prove-smoke.mp4 &
     sleep 2

@@ -88,6 +88,16 @@ grant_permissions() {
   done
 }
 
+free_disk() {
+  [[ "$(uname -s)" == Linux ]] || return 0
+  local before after
+  before=$(df -h / | awk 'NR==2 {print $4}')
+  sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift \
+    /usr/local/share/boost /usr/local/share/powershell /usr/local/julia* /opt/az 2>/dev/null || true
+  after=$(df -h / | awk 'NR==2 {print $4}')
+  log "Disk: $before free, $after after removing toolchains this job doesn't use"
+}
+
 ensure_tools() {
   local missing=()
   [[ -x "$emulator" ]] || missing+=(emulator)
@@ -103,6 +113,7 @@ ensure_tools
 
 case $mode in
   prepare)
+    free_disk
     version=$(sed -n 's/^Pkg.Revision=//p' "$sdk/emulator/source.properties" 2>/dev/null | head -1 || true)
     set_output key "prove-avd-$(uname -s)-$abi-$api-$variant-${version:-unknown}-v2"
     set_output paths "$sdk/system-images/android-$api/$variant/$abi
@@ -125,7 +136,12 @@ $ANDROID_AVD_HOME"
     wait_for_home 120 || die "The emulator's home screen stopped responding before the snapshot."
     "$adb" -s "$serial" emu avd snapshot save "$snapshot" >/dev/null
     "$adb" -s "$serial" emu kill >/dev/null 2>&1 || true
-    sleep 10
+    for _ in $(seq 1 30); do
+      pgrep -f qemu-system >/dev/null || break
+      sleep 2
+    done
+    find "$ANDROID_AVD_HOME" -name '*.lock' -prune -exec rm -rf {} + 2>/dev/null || true
+    log "AVD and snapshot: $(du -sh "$ANDROID_AVD_HOME" | cut -f1); disk free: $(df -h / | awk 'NR==2 {print $4}')"
     ;;
 
   start)
