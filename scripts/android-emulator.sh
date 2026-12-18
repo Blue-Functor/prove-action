@@ -29,7 +29,13 @@ enable_kvm() {
   echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
   sudo udevadm control --reload-rules
   sudo udevadm trigger --name-match=kvm
-  [[ -r /dev/kvm && -w /dev/kvm ]] || die "/dev/kvm isn't usable on this runner, so the Android emulator can't run."
+  sudo udevadm settle --timeout=10 || true
+  [[ -e /dev/kvm ]] || die "This runner has no /dev/kvm, so the Android emulator can't run. $(grep -c -E 'vmx|svm' /proc/cpuinfo) CPU flags for virtualization."
+  if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+    sudo chmod 666 /dev/kvm || true
+  fi
+  [[ -r /dev/kvm && -w /dev/kvm ]] || die "/dev/kvm isn't usable on this runner ($(ls -l /dev/kvm)), so the Android emulator can't run."
+  log "KVM: $(ls -l /dev/kvm)"
 }
 
 boot() {
