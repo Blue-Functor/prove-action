@@ -27,7 +27,8 @@ fi
 version=$(jq -r --arg r "$runtime" '.runtimes[] | select(.identifier == $r) | .version' <<<"$runtimes")
 
 device_type=$(jq -r --arg r "$runtime" '[.runtimes[] | select(.identifier == $r) | .supportedDeviceTypes[]
-  | select(.productFamily == "iPhone") | select(.name | test("^iPhone [0-9]+( Pro)?$"))] | last | .identifier // empty' <<<"$runtimes")
+  | select(.productFamily == "iPhone") | select(.name | test("^iPhone [0-9]+$"))]
+  | sort_by(.name | capture("(?<n>[0-9]+)").n | tonumber) | last | .identifier // empty' <<<"$runtimes")
 [[ -n "$device_type" ]] || device_type=$(jq -r --arg r "$runtime" '[.runtimes[] | select(.identifier == $r) | .supportedDeviceTypes[] | select(.productFamily == "iPhone")] | last | .identifier' <<<"$runtimes")
 device_name=$(jq -r --arg r "$runtime" --arg d "$device_type" '.runtimes[] | select(.identifier == $r) | .supportedDeviceTypes[] | select(.identifier == $d) | .name' <<<"$runtimes")
 

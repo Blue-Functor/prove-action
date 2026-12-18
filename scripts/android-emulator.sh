@@ -61,9 +61,22 @@ grant_permissions() {
   done
 }
 
+ensure_tools() {
+  local missing=()
+  [[ -x "$emulator" ]] || missing+=(emulator)
+  [[ -x "$adb" ]] || missing+=(platform-tools)
+  (( ${#missing[@]} )) || return 0
+  [[ -x "$sdkmanager" ]] || die "No sdkmanager at $sdkmanager, so the Android tools can't be installed."
+  log "Installing ${missing[*]}"
+  yes | "$sdkmanager" --licenses >/dev/null 2>&1 || true
+  "$sdkmanager" --install "${missing[@]}" > "$logs/sdkmanager-tools.log" 2>&1 || die "Couldn't install ${missing[*]}; see ci-logs/sdkmanager-tools.log."
+}
+
+ensure_tools
+
 case $mode in
   prepare)
-    version=$("$emulator" -version 2>/dev/null | sed -n 's/.*version \([0-9.]*\).*/\1/p' | head -1)
+    version=$("$emulator" -version 2>/dev/null | sed -n 's/.*version \([0-9.]*\).*/\1/p' | head -1 || true)
     set_output key "prove-avd-$(uname -s)-$abi-$api-$variant-${version:-unknown}-v1"
     set_output paths "$sdk/system-images/android-$api/$variant/$abi
 $ANDROID_AVD_HOME"

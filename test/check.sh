@@ -132,6 +132,13 @@ STUB
   else
     fail "finalize.sh kept: $(cat "$err")"
   fi
+  rm -f "$work/root/transcript-android.jsonl"
+  echo '{"platform":"android","verdict":"PASS","line":"Android 36: smoke run passed."}' > "$work/root/out/android/verdict.json"
+  if bash "$here/scripts/finalize.sh" android 2>"$err" && jq -e '.verdict == "PASS" and .ci.cost_usd == null' "$work/root/out/android/verdict.json" >/dev/null; then
+    pass "finalize.sh works without a Claude transcript (smoke runs)"
+  else
+    fail "finalize.sh without a transcript: $(cat "$err")"
+  fi
   if bash "$here/scripts/review.sh" 2>"$err" && grep -q 'Verdict: READY' "$work/root/out/review/review.md" && jq -e '.cost_usd == 1.25' "$work/root/out/review/meta.json" >/dev/null; then
     pass "review.sh falls back to the agent's last message for review.md"
   else

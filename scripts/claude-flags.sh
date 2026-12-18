@@ -13,5 +13,6 @@ claude_flags() {
 }
 
 result_line() {
-  jq -c 'select(.type == "result")' "$1" 2>/dev/null | tail -1
+  [[ -s "$1" ]] || return 0
+  jq -c 'select(.type == "result")' "$1" 2>/dev/null | tail -1 || true
 }
