@@ -42,18 +42,18 @@ case $platform in
     [[ -n "$udid" ]] || udid=booted
     ok=true; xcrun simctl io "$udid" screenshot "$out/01-home.png" >/dev/null 2>&1 || ok=false
     check "Screenshot of the home screen" 01-home.png "$ok"
-    xcrun simctl io "$udid" recordVideo --codec h264 --force "$out/02-settings.mp4" >/dev/null 2>&1 &
+    xcrun simctl io "$udid" recordVideo --codec h264 --force "$out/02-settings.mov" >/dev/null 2>&1 &
     recorder=$!
     sleep 2
     xcrun simctl launch "$udid" com.apple.Preferences >/dev/null 2>&1 || true
     sleep 4
     kill -INT "$recorder" 2>/dev/null || true
     wait "$recorder" 2>/dev/null || true
-    check "Recording of opening Settings" 02-settings.mp4 true
+    check "Recording of opening Settings" 02-settings.mov true
     ok=true; xcrun simctl io "$udid" screenshot "$out/03-settings.png" >/dev/null 2>&1 || ok=false
     check "Screenshot of Settings" 03-settings.png "$ok"
     shots='[{"file":"01-home.png","caption":"Home screen"},{"file":"03-settings.png","caption":"Settings"}]'
-    recordings='[{"file":"02-settings.mp4","caption":"Opening Settings"}]'
+    recordings='[{"file":"02-settings.mov","caption":"Opening Settings"}]'
     ;;
   web)
     ok=true; npx -y playwright screenshot --viewport-size=1280,800 https://example.com "$out/01-example.png" >/dev/null 2>&1 || ok=false

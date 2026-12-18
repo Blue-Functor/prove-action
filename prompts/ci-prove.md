@@ -46,7 +46,7 @@ You have about {{minutes}} minutes. Plan for it. If setup eats most of it, stop 
 Use {{out}} as the proof folder, not `~/prove/...`. Screenshots, recordings, report.md and process logs go there as the skill says (logs in `logs/`).
 
 - Screenshots: PNG.
-- Recordings: MP4 (H.264), under 30 seconds and under 10 MB each. On Android use `adb shell screenrecord --size 720x1600 --bit-rate 4000000`, and stop it by sending SIGINT to the screenrecord process on the device (`adb shell pkill -INT screenrecord`), never by killing adb, or the file is broken. On iOS use `xcrun simctl io <udid> recordVideo --codec h264` and stop it with SIGINT.
+- Recordings: H.264 video, under 30 seconds and under 10 MB each: `.mp4` on Android, `.mov` on iOS (simctl writes QuickTime whatever the name). On Android use `adb shell screenrecord --size 720x1600 --bit-rate 4000000`, and stop it by sending SIGINT to the screenrecord process on the device (`adb shell pkill -INT screenrecord`), never by killing adb, or the file is broken. On iOS use `xcrun simctl io <udid> recordVideo --codec h264 <name>.mov` and stop it with SIGINT.
 - At standard and thorough, run the `prove:judge` agent as the skill says.
 
 ## Finish with verdict.json
