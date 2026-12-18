@@ -49,6 +49,27 @@ boot() {
   done
 }
 
+wait_for_home() {
+  local deadline=$((SECONDS + $1)) focus="" settled=0
+  "$adb" -s "$serial" shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
+  while (( SECONDS < deadline )); do
+    focus=$("$adb" -s "$serial" shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus=' | tr -d '\r' || true)
+    if [[ "$focus" == *"Not Responding"* || "$focus" == *"isn't responding"* || "$focus" == *"Application Error"* ]]; then
+      settled=0
+      "$adb" -s "$serial" shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+    elif [[ "$focus" == *Launcher* ]]; then
+      settled=$((settled + 1))
+      (( settled >= 3 )) && return 0
+    else
+      settled=0
+      "$adb" -s "$serial" shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
+    fi
+    sleep 5
+  done
+  warn "The emulator's home screen didn't settle in time (last focus: ${focus:-none})."
+  return 1
+}
+
 grant_permissions() {
   local package=$1 name permission
   for name in $(app_json '.devices.grant // [] | .[]'); do
@@ -82,8 +103,8 @@ ensure_tools
 
 case $mode in
   prepare)
-    version=$("$emulator" -version 2>/dev/null | sed -n 's/.*version \([0-9.]*\).*/\1/p' | head -1 || true)
-    set_output key "prove-avd-$(uname -s)-$abi-$api-$variant-${version:-unknown}-v1"
+    version=$(sed -n 's/^Pkg.Revision=//p' "$sdk/emulator/source.properties" 2>/dev/null | head -1 || true)
+    set_output key "prove-avd-$(uname -s)-$abi-$api-$variant-${version:-unknown}-v2"
     set_output paths "$sdk/system-images/android-$api/$variant/$abi
 $ANDROID_AVD_HOME"
     ;;
@@ -99,7 +120,9 @@ $ANDROID_AVD_HOME"
       || die "Couldn't create the AVD; see ci-logs/avdmanager.log."
     log "Cold boot to make a snapshot (only when the AVD cache misses)"
     boot -no-snapshot-load -no-snapshot-save
-    sleep 20
+    wait_for_home 600 || die "The emulator never reached a working home screen, so no snapshot was saved; see ci-logs/emulator.log."
+    sleep 15
+    wait_for_home 120 || die "The emulator's home screen stopped responding before the snapshot."
     "$adb" -s "$serial" emu avd snapshot save "$snapshot" >/dev/null
     "$adb" -s "$serial" emu kill >/dev/null 2>&1 || true
     sleep 10
@@ -114,7 +137,7 @@ $ANDROID_AVD_HOME"
       boot -no-snapshot
       how="cold boot"
     fi
-    "$adb" -s "$serial" shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
+    wait_for_home 240 || how="$how, home screen slow to respond"
 
     package=$(app_json '.ids.android // empty')
     apk="${PROVE_DEV_CLIENT_android:-}"
